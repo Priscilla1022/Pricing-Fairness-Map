@@ -1,0 +1,1305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FairRate — Local Pricing Fairness Map</title>
+
+  <!-- Google Fonts: Inter & Plus Jakarta Sans -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            display: ['Plus Jakarta Sans', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#ecfdf5',
+              100: '#d1fae5',
+              500: '#10b981',
+              600: '#059669',
+              700: '#047857',
+              900: '#064e3b',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Leaflet.js CSS & JS via CDN -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+  <style>
+    /* Custom subtle scrollbar & map refinements */
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    h1, h2, h3, .font-display {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+    }
+    #map {
+      z-index: 10;
+    }
+    /* Custom Leaflet Popup Styling */
+    .leaflet-popup-content-wrapper {
+      border-radius: 14px !important;
+      box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.15), 0 8px 10px -6px rgba(15, 23, 42, 0.1) !important;
+      padding: 0 !important;
+      overflow: hidden;
+    }
+    .leaflet-popup-content {
+      margin: 0 !important;
+      width: 270px !important;
+    }
+    .custom-pin {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 9999px;
+      color: white;
+      font-weight: 700;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+      border: 2.5px solid #ffffff;
+      transition: transform 0.15s ease;
+    }
+    .custom-pin:hover {
+      transform: scale(1.12);
+    }
+    /* Range marker transition */
+    #quoteMarker {
+      transition: left 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-emerald-100 selection:text-emerald-900">
+
+  <!-- Top Navigation Bar -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <!-- Brand Logo -->
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center text-white shadow-sm">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 21s-6-5.686-6-10a6 6 0 1112 0c0 4.314-6 10-6 10z" />
+            <circle cx="12" cy="11" r="2.2" fill="currentColor" />
+          </svg>
+        </div>
+        <div>
+          <span class="font-display font-extrabold text-lg sm:text-xl tracking-tight text-slate-900">Fair<span class="text-emerald-600">Rate</span></span>
+          <span class="hidden md:inline-block ml-2 text-xs font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Local Price Index</span>
+        </div>
+      </div>
+
+      <!-- Center/Right Controls: City Switcher & Navigation Actions -->
+      <div class="flex items-center gap-2 sm:gap-3">
+        <!-- City Selector -->
+        <div class="relative">
+          <label for="citySelector" class="sr-only">Select City</label>
+          <select id="citySelector" class="appearance-none bg-slate-100 hover:bg-slate-200/70 text-slate-800 text-xs sm:text-sm font-semibold rounded-xl pl-3 pr-8 py-2 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer transition">
+            <option value="chennai" selected>🇮🇳 Chennai, India</option>
+            <option value="delhi">🇮🇳 New Delhi, India</option>
+            <option value="bangkok">🇹🇭 Bangkok, Thailand</option>
+          </select>
+          <svg class="w-4 h-4 text-slate-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+          </svg>
+        </div>
+
+        <!-- View Tabs (Desktop) -->
+        <nav class="hidden sm:flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200/80">
+          <button id="tabMapBtn" onclick="switchTab('map')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm transition">
+            Map &amp; Checker
+          </button>
+          <button id="tabFeedBtn" onclick="switchTab('feed')" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition">
+            Recent Reports (<span id="reportCountBadge">15</span>)
+          </button>
+        </nav>
+
+        <!-- Submit a Price CTA -->
+        <button onclick="openSubmitModal()" class="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-xl shadow-sm transition cursor-pointer">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+          </svg>
+          <span>Submit Price</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Sub-header Quick Stats & Scam Alert Ticker -->
+  <div class="bg-slate-900 text-slate-200 text-xs py-2 px-4 border-b border-slate-800">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 font-semibold border border-amber-500/30">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>
+          Local Tip
+        </span>
+        <span id="cityAlertBanner" class="text-slate-300 truncate max-w-xl sm:max-w-2xl">
+          Chennai: Packaged drinking water (1L) has a strict legal MRP of ₹20. Never pay ₹30–₹50 "cooling charges".
+        </span>
+      </div>
+      <div class="hidden lg:flex items-center gap-4 text-slate-400">
+        <span><strong class="text-white" id="statVerifiedCount">142</strong> verified local logs</span>
+        <span>•</span>
+        <span>Updated live from local commuters</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6">
+
+    <!-- Mobile View Switcher -->
+    <div class="flex sm:hidden mb-4 bg-slate-200/70 p-1 rounded-xl">
+      <button id="mobTabMapBtn" onclick="switchTab('map')" class="flex-1 py-2 rounded-lg text-xs font-bold bg-white text-slate-900 shadow-sm">
+        Map &amp; Price Checker
+      </button>
+      <button id="mobTabFeedBtn" onclick="switchTab('feed')" class="flex-1 py-2 rounded-lg text-xs font-bold text-slate-600">
+        Community Logs (<span id="mobReportCountBadge">15</span>)
+      </button>
+    </div>
+
+    <!-- VIEW 1: Split-Screen Map & "Is This Fair?" Checker -->
+    <div id="viewMapChecker" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- LEFT COLUMN (5 cols on desktop): "Is This Fair?" Instant Checker -->
+      <section class="lg:col-span-5 bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
+        <div class="p-5 sm:p-6 bg-gradient-to-r from-slate-900 to-slate-800 text-white">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-950/80 px-2.5 py-1 rounded-full border border-emerald-700/50">
+              Instant Quote Evaluator
+            </span>
+            <span id="checkerCityTag" class="text-xs text-slate-300 font-medium">Chennai (INR ₹)</span>
+          </div>
+          <h1 class="text-xl sm:text-2xl font-extrabold mt-2.5 tracking-tight">Is This Price Fair?</h1>
+          <p class="text-xs sm:text-sm text-slate-300 mt-1">
+            Enter what a driver, vendor, or shop quoted you to compare against verified local rates.
+          </p>
+        </div>
+
+        <!-- Checker Form -->
+        <form id="fairnessForm" class="p-5 sm:p-6 space-y-4">
+          <!-- Neighborhood Select -->
+          <div>
+            <label for="checkNeighborhood" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+              1. Area / Neighborhood
+            </label>
+            <select id="checkNeighborhood" class="w-full rounded-xl border border-slate-300 bg-slate-50/70 px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition">
+              <!-- Populated dynamically by JS -->
+            </select>
+          </div>
+
+          <!-- Service Category Select -->
+          <div>
+            <label for="checkCategory" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+              2. Service or Item
+            </label>
+            <select id="checkCategory" class="w-full rounded-xl border border-slate-300 bg-slate-50/70 px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition">
+              <!-- Populated dynamically by JS -->
+            </select>
+          </div>
+
+          <!-- Quantity / Multiplier & Quoted Price Row -->
+          <div class="grid grid-cols-12 gap-3">
+            <div class="col-span-5">
+              <label for="checkMultiplier" id="multiplierLabel" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                Units / Rides
+              </label>
+              <input type="number" id="checkMultiplier" value="1" min="1" max="50" step="1" class="w-full rounded-xl border border-slate-300 bg-slate-50/70 px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 transition" />
+            </div>
+
+            <div class="col-span-7">
+              <label for="checkQuote" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                3. Quoted Price (<span id="currencySymbolLabel">₹</span>)
+              </label>
+              <div class="relative">
+                <span id="currencyInputPrefix" class="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 font-bold text-sm">₹</span>
+                <input type="number" id="checkQuote" placeholder="e.g. 150" min="1" step="any" required class="w-full rounded-xl border border-slate-300 bg-white pl-8 pr-3.5 py-2.5 text-base font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Quick Preset Quote Chips for 1-Click Testing -->
+          <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <span class="text-[11px] font-medium text-slate-500 mr-1">Try test quotes:</span>
+            <button type="button" onclick="fillSampleQuote('fair')" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 transition cursor-pointer">
+              Local Rate
+            </button>
+            <button type="button" onclick="fillSampleQuote('high')" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200 transition cursor-pointer">
+              Tourist Markup
+            </button>
+            <button type="button" onclick="fillSampleQuote('overpriced')" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 transition cursor-pointer">
+              Heavy Overcharge
+            </button>
+          </div>
+
+          <!-- Calculate CTA -->
+          <button type="submit" class="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-sm shadow-md shadow-emerald-600/20 transition flex items-center justify-center gap-2 cursor-pointer">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <span>Check Fairness Now</span>
+          </button>
+        </form>
+
+        <!-- Dynamic Verdict Result Container -->
+        <div id="verdictContainer" class="px-5 pb-6 sm:px-6 hidden">
+          <div id="verdictCard" class="rounded-2xl p-4 sm:p-5 border-2 transition-all">
+            <!-- Verdict Header -->
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <span id="verdictBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-extrabold uppercase tracking-wide">
+                  <!-- Status Badge -->
+                </span>
+                <h3 id="verdictHeadline" class="text-lg font-extrabold mt-2 text-slate-900">
+                  <!-- Headline -->
+                </h3>
+              </div>
+              <div class="text-right">
+                <div class="text-[11px] font-semibold uppercase text-slate-500">Your Quote</div>
+                <div id="verdictUserQuote" class="text-xl font-extrabold text-slate-900">₹150</div>
+              </div>
+            </div>
+
+            <!-- Typical Local Range Comparison Box -->
+            <div class="mt-4 bg-white/90 rounded-xl p-3.5 border border-slate-200/80">
+              <div class="flex items-center justify-between text-xs font-semibold text-slate-600 mb-2">
+                <span>Typical Local Range:</span>
+                <span id="verdictFairRange" class="text-slate-900 font-bold">₹40 – ₹65</span>
+              </div>
+
+              <!-- Visual Price Spectrum Bar -->
+              <div class="relative h-3 w-full rounded-full overflow-hidden flex bg-slate-200">
+                <div class="h-full bg-emerald-500 w-[45%]" title="Fair Local Zone"></div>
+                <div class="h-full bg-amber-400 w-[25%]" title="Slightly High / Tourist Markup"></div>
+                <div class="h-full bg-rose-500 w-[30%]" title="Overpriced Zone"></div>
+              </div>
+              <!-- Pin Pointer on Spectrum -->
+              <div class="relative h-5 mt-1">
+                <div id="quoteMarker" class="absolute -translate-x-1/2 flex flex-col items-center" style="left: 50%;">
+                  <div class="w-0 h-0 border-l-[5px] border-l-transparent border-r-[5px] border-r-transparent border-b-[6px] border-b-slate-900"></div>
+                  <span class="text-[10px] font-extrabold bg-slate-900 text-white px-1.5 py-0.2 rounded">You</span>
+                </div>
+              </div>
+              <div class="flex justify-between text-[10px] font-medium text-slate-400 mt-0.5">
+                <span id="barMinLabel">₹35</span>
+                <span id="barMedLabel">Median: ₹50</span>
+                <span id="barMaxLabel">₹120+</span>
+              </div>
+            </div>
+
+            <!-- Actionable Haggling Advice & Local Phrase -->
+            <div id="adviceBox" class="mt-3.5 text-xs space-y-2">
+              <p id="verdictAdviceText" class="text-slate-700 leading-relaxed font-medium"></p>
+              <div id="localPhraseBox" class="p-3 rounded-xl bg-white border border-slate-200 flex items-center justify-between gap-2">
+                <div>
+                  <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Useful Local Phrase</div>
+                  <div id="localPhraseNative" class="font-bold text-slate-900 text-sm mt-0.5"></div>
+                  <div id="localPhraseMeaning" class="text-slate-500 text-[11px]"></div>
+                </div>
+                <button type="button" onclick="copyPhrase()" class="shrink-0 p-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer" title="Copy phrase">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT COLUMN (7 cols on desktop): Interactive Leaflet Map & Neighborhood Explorer -->
+      <section class="lg:col-span-7 flex flex-col gap-4">
+        <!-- Map Filter Controls & Legend Card -->
+        <div class="bg-white rounded-2xl border border-slate-200/90 p-3.5 sm:p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+          <!-- Category Filter Pills -->
+          <div class="flex flex-wrap items-center gap-1.5" id="mapCategoryFilters">
+            <button data-filter="all" onclick="setMapFilter('all')" class="filter-pill px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-900 text-white transition cursor-pointer">
+              All Zones
+            </button>
+            <button data-filter="transit" onclick="setMapFilter('transit')" class="filter-pill px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition cursor-pointer">
+              🛺 Transit / Auto
+            </button>
+            <button data-filter="food" onclick="setMapFilter('food')" class="filter-pill px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition cursor-pointer">
+              🍛 Food &amp; Drink
+            </button>
+            <button data-filter="service" onclick="setMapFilter('service')" class="filter-pill px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition cursor-pointer">
+              ✂️ Services &amp; Retail
+            </button>
+          </div>
+
+          <!-- Color Legend -->
+          <div class="flex items-center gap-3 text-[11px] font-semibold text-slate-600">
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>Fair Hub</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>Tourist Markup</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>Overcharge Hotspot</span>
+          </div>
+        </div>
+
+        <!-- Interactive Map Container -->
+        <div class="relative bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
+          <div id="map" class="w-full h-[380px] sm:h-[460px]"></div>
+          <!-- Floating Map Instruction Pill -->
+          <div class="absolute bottom-3 left-3 z-20 bg-white/95 backdrop-blur px-3 py-1.5 rounded-xl border border-slate-200 shadow-sm text-[11px] font-medium text-slate-700 pointer-events-none">
+            💡 Click any neighborhood pin to inspect local rates &amp; auto-fill the checker
+          </div>
+        </div>
+
+        <!-- Quick Neighborhood Cards Grid -->
+        <div class="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-sm">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-extrabold text-slate-900">Neighborhood Price Snapshots</h2>
+            <span class="text-xs text-slate-500">Click to focus on map</span>
+          </div>
+          <div id="neighborhoodCardsGrid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- VIEW 2: Recent Crowdsourced Submissions Feed -->
+    <section id="viewReportsFeed" class="hidden space-y-4">
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 class="text-xl font-extrabold text-slate-900">Recent Community Price Logs</h2>
+          <p class="text-sm text-slate-600 mt-0.5">Real-time fares and bills submitted by locals and travelers in <span id="feedCityName" class="font-bold text-slate-900">Chennai</span>.</p>
+        </div>
+        <button onclick="openSubmitModal()" class="inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold px-4 py-2.5 rounded-xl shadow-sm transition cursor-pointer">
+          <span>+ Log What You Paid</span>
+        </button>
+      </div>
+
+      <div id="reportsListContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <!-- Populated dynamically -->
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Crowdsourced Price Submission Modal -->
+  <div id="submitModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+    <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden animate-[fadeIn_0.15s_ease-out]">
+      <div class="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div>
+          <h3 class="text-lg font-extrabold">Submit a Local Price</h3>
+          <p class="text-xs text-slate-300">Help newcomers know the real local rate</p>
+        </div>
+        <button onclick="closeSubmitModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <form id="submitPriceForm" class="p-6 space-y-4">
+        <!-- Neighborhood -->
+        <div>
+          <label for="subNeighborhood" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Neighborhood / Area</label>
+          <select id="subNeighborhood" required class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            <!-- Populated dynamically -->
+          </select>
+        </div>
+
+        <!-- Service Category -->
+        <div>
+          <label for="subCategory" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Service / Item</label>
+          <select id="subCategory" required class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            <!-- Populated dynamically -->
+          </select>
+        </div>
+
+        <!-- Amount Paid & Reporter Role -->
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="subAmount" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Amount Paid (<span id="subCurrencyLabel">₹</span>)</label>
+            <input type="number" id="subAmount" required min="1" step="any" placeholder="e.g. 55" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          </div>
+          <div>
+            <label for="subUserType" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">You are a...</label>
+            <select id="subUserType" class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+              <option value="Local">Local Resident (1.5x weight)</option>
+              <option value="Expat">Expat / Student</option>
+              <option value="Tourist">Visitor / Tourist</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Optional Note -->
+        <div>
+          <label for="subNote" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">Quick Note / Context (Optional)</label>
+          <input type="text" id="subNote" maxlength="100" placeholder="e.g., Paid via UPI, driver agreed after brief negotiation" class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+        </div>
+
+        <div class="pt-2 flex items-center justify-end gap-2.5">
+          <button type="button" onclick="closeSubmitModal()" class="px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 transition cursor-pointer">
+            Cancel
+          </button>
+          <button type="submit" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-sm transition cursor-pointer">
+            Publish to Map
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Non-blocking Toast Notification -->
+  <div id="toastNotification" class="fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition-all duration-300 pointer-events-none">
+    <div class="bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center gap-2.5 text-sm font-medium">
+      <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+      <span id="toastMessage">Price submitted! Map updated.</span>
+    </div>
+  </div>
+
+  <!-- Application Data & Logic -->
+  <script>
+    /**
+     * Pre-seeded multi-city dataset with realistic baseline ranges,
+     * neighborhood risk profiles, haggling phrases, and sample logs.
+     */
+    const CITY_DATA = {
+      chennai: {
+        name: 'Chennai',
+        currency: '₹',
+        currencyCode: 'INR',
+        center: [13.0524, 80.2508],
+        zoom: 12,
+        alert: 'Chennai: Packaged drinking water (1L) has a strict legal MRP of ₹20. Never pay ₹30–₹50 "cooling charges".',
+        verifiedCount: 142,
+        categories: [
+          {
+            id: 'auto_short',
+            name: 'Auto-Rickshaw (Short Hop 2–3 km)',
+            group: 'transit',
+            unitLabel: 'Rides',
+            min: 40,
+            median: 50,
+            maxFair: 65,
+            highMax: 90,
+            phraseNative: '“Meter podunga anna, illana ₹50 dhaan.”',
+            phraseMeaning: '“Turn on the meter brother, otherwise ₹50 only.” (Tamil)'
+          },
+          {
+            id: 'auto_mid',
+            name: 'Auto-Rickshaw (Mid-City 8–10 km)',
+            group: 'transit',
+            unitLabel: 'Rides',
+            min: 130,
+            median: 155,
+            maxFair: 185,
+            highMax: 230,
+            phraseNative: '“Rapido / Ola-la ₹160 dhaan kaattudhu.”',
+            phraseMeaning: '“Rapido / Ola shows only ₹160 for this route.” (Tamil)'
+          },
+          {
+            id: 'street_food',
+            name: 'Masala Dosa + Filter Coffee (Local Eatery)',
+            group: 'food',
+            unitLabel: 'Meals',
+            min: 60,
+            median: 85,
+            maxFair: 115,
+            highMax: 160,
+            phraseNative: '“Oru Masala Dosa, oru Filter Coffee.”',
+            phraseMeaning: '“One Masala Dosa and one Filter Coffee.” (Tamil)'
+          },
+          {
+            id: 'water_bottle',
+            name: '1L Packaged Drinking Water (MRP)',
+            group: 'food',
+            unitLabel: 'Bottles',
+            min: 20,
+            median: 20,
+            maxFair: 20,
+            highMax: 25,
+            phraseNative: '“MRP ₹20 dhaan irukku, extra charge panna koodaadhu.”',
+            phraseMeaning: '“The printed MRP is ₹20, extra cooling charge is not allowed.” (Tamil)'
+          },
+          {
+            id: 'haircut',
+            name: 'Basic Men’s Haircut (Neighborhood Salon)',
+            group: 'service',
+            unitLabel: 'Sessions',
+            min: 100,
+            median: 150,
+            maxFair: 200,
+            highMax: 280,
+            phraseNative: '“Normal cutting mattum podhum, ₹150 thaane?”',
+            phraseMeaning: '“Just a normal haircut, it is ₹150 right?” (Tamil)'
+          }
+        ],
+        neighborhoods: [
+          {
+            id: 'tnagar',
+            name: 'T. Nagar (Pondy Bazaar)',
+            lat: 13.0418,
+            lng: 80.2341,
+            status: 'fair', // fair | high | overpriced
+            primaryGroup: 'food',
+            tag: 'Fair Local Hub',
+            summary: 'High footfall shopping district with transparent tiffin centers, though peak-hour autos may ask +₹20.',
+            multiplier: 1.0
+          },
+          {
+            id: 'central',
+            name: 'Chennai Central Station',
+            lat: 13.0827,
+            lng: 80.2707,
+            status: 'overpriced',
+            primaryGroup: 'transit',
+            tag: 'Overcharge Hotspot',
+            summary: 'Station-gate autos routinely quote 2x–3x normal rates to newcomers. Walk 100m outside to main road or use prepaid booth.',
+            multiplier: 1.15
+          },
+          {
+            id: 'marina',
+            name: 'Marina Beach Promenade',
+            lat: 13.0500,
+            lng: 80.2824,
+            status: 'high',
+            primaryGroup: 'food',
+            tag: 'Tourist Markup Zone',
+            summary: 'Beach sundal and snacks are reasonable, but evening return autos & bottled water stalls often add a tourist markup.',
+            multiplier: 1.1
+          },
+          {
+            id: 'mylapore',
+            name: 'Mylapore (Kapaleeshwarar)',
+            lat: 13.0368,
+            lng: 80.2676,
+            status: 'fair',
+            primaryGroup: 'food',
+            tag: 'Verified Local Rates',
+            summary: 'Classic neighborhood eateries offer authentic meals at strict local prices.',
+            multiplier: 0.95
+          },
+          {
+            id: 'adyar',
+            name: 'Adyar / Besant Nagar',
+            lat: 13.0012,
+            lng: 80.2565,
+            status: 'fair',
+            primaryGroup: 'service',
+            tag: 'Fair Local Hub',
+            summary: 'Standardized salon, grocery, and short auto fares; digital UPI widely accepted.',
+            multiplier: 1.0
+          }
+        ],
+        reports: [
+          { neighborhood: 'T. Nagar (Pondy Bazaar)', category: 'Masala Dosa + Filter Coffee (Local Eatery)', amount: 85, userType: 'Local', note: 'Ratna Cafe / local darshini standing rate.', time: '12 mins ago', status: 'fair' },
+          { neighborhood: 'Chennai Central Station', category: 'Auto-Rickshaw (Short Hop 2–3 km)', amount: 150, userType: 'Tourist', note: 'Driver demanded ₹150 for 2.2 km to Egmore. Walked out and got one for ₹60.', time: '34 mins ago', status: 'overpriced' },
+          { neighborhood: 'Mylapore (Kapaleeshwarar)', category: '1L Packaged Drinking Water (MRP)', amount: 20, userType: 'Local', note: 'Paid exact ₹20 MRP via UPI.', time: '1 hour ago', status: 'fair' },
+          { neighborhood: 'Marina Beach Promenade', category: 'Auto-Rickshaw (Mid-City 8–10 km)', amount: 210, userType: 'Expat', note: 'Weekend evening surge, negotiated down from ₹300.', time: '2 hours ago', status: 'high' },
+          { neighborhood: 'Adyar / Besant Nagar', category: 'Basic Men’s Haircut (Neighborhood Salon)', amount: 150, userType: 'Local', note: 'Clean non-AC neighborhood barbershop.', time: '3 hours ago', status: 'fair' }
+        ]
+      },
+
+      delhi: {
+        name: 'New Delhi',
+        currency: '₹',
+        currencyCode: 'INR',
+        center: [28.6304, 77.2177],
+        zoom: 12,
+        alert: 'New Delhi: Always insist on the digital meter in yellow-green autos, or check Uber/BluSmart baseline before boarding.',
+        verifiedCount: 218,
+        categories: [
+          {
+            id: 'auto_short',
+            name: 'Auto-Rickshaw (Short Hop 2–3 km)',
+            group: 'transit',
+            unitLabel: 'Rides',
+            min: 35,
+            median: 45,
+            maxFair: 60,
+            highMax: 85,
+            phraseNative: '“Bhaiya meter se chalo, ₹50 se zyada nahi dunga.”',
+            phraseMeaning: '“Brother go by the meter, I won’t pay more than ₹50.” (Hindi)'
+          },
+          {
+            id: 'street_food',
+            name: 'Chole Bhature / Thali (Local Dhaba)',
+            group: 'food',
+            unitLabel: 'Meals',
+            min: 60,
+            median: 90,
+            maxFair: 120,
+            highMax: 170,
+            phraseNative: '“Ek plate Chole Bhature laga dena.”',
+            phraseMeaning: '“Please serve one plate of Chole Bhature.” (Hindi)'
+          },
+          {
+            id: 'water_bottle',
+            name: '1L Packaged Drinking Water (MRP)',
+            group: 'food',
+            unitLabel: 'Bottles',
+            min: 20,
+            median: 20,
+            maxFair: 20,
+            highMax: 25,
+            phraseNative: '“Ispe ₹20 MRP likha hai bhaiya.”',
+            phraseMeaning: '“₹20 MRP is printed on this brother.” (Hindi)'
+          }
+        ],
+        neighborhoods: [
+          {
+            id: 'paharganj',
+            name: 'Paharganj / New Delhi Station',
+            lat: 28.6448,
+            lng: 77.2167,
+            status: 'overpriced',
+            primaryGroup: 'transit',
+            tag: 'Overcharge Hotspot',
+            summary: 'Heavy tourist markup on autos and SIM cards right outside the railway exit.',
+            multiplier: 1.15
+          },
+          {
+            id: 'cp',
+            name: 'Connaught Place (CP)',
+            lat: 28.6315,
+            lng: 77.2167,
+            status: 'high',
+            primaryGroup: 'food',
+            tag: 'Tourist Markup Zone',
+            summary: 'Outer circle street stalls are fair, but inner circle touts overcharge for guided walks and autos.',
+            multiplier: 1.05
+          },
+          {
+            id: 'lajpat',
+            name: 'Lajpat Nagar Central Market',
+            lat: 28.5677,
+            lng: 77.2433,
+            status: 'fair',
+            primaryGroup: 'food',
+            tag: 'Fair Local Hub',
+            summary: 'Genuine local market rates for street food, tailoring, and shared e-rickshaws.',
+            multiplier: 0.95
+          }
+        ],
+        reports: [
+          { neighborhood: 'Paharganj / New Delhi Station', category: 'Auto-Rickshaw (Short Hop 2–3 km)', amount: 150, userType: 'Tourist', note: 'Quoted ₹150 to Connaught Place (1.8 km). Actual fare is ₹40.', time: '19 mins ago', status: 'overpriced' },
+          { neighborhood: 'Lajpat Nagar Central Market', category: 'Chole Bhature / Thali (Local Dhaba)', amount: 80, userType: 'Local', note: 'Fresh plate with lassi nearby for ₹110 total.', time: '1 hour ago', status: 'fair' }
+        ]
+      },
+
+      bangkok: {
+        name: 'Bangkok',
+        currency: '฿',
+        currencyCode: 'THB',
+        center: [13.7462, 100.5347],
+        zoom: 12,
+        alert: 'Bangkok: Flag-fall on metered taxis starts at ฿35. If a parked taxi refuses the meter near malls, flag a moving one.',
+        verifiedCount: 189,
+        categories: [
+          {
+            id: 'tuktuk_short',
+            name: 'Tuk-Tuk / Taxi (Short Hop 2–3 km)',
+            group: 'transit',
+            unitLabel: 'Rides',
+            min: 45,
+            median: 60,
+            maxFair: 80,
+            highMax: 120,
+            phraseNative: '“Bpai [Destination] bpai-mai? Chai meter na.”',
+            phraseMeaning: '“Going to [Destination]? Please use the meter.” (Thai)'
+          },
+          {
+            id: 'pad_thai',
+            name: 'Pad Thai / Boat Noodles (Street Cart)',
+            group: 'food',
+            unitLabel: 'Dishes',
+            min: 50,
+            median: 65,
+            maxFair: 85,
+            highMax: 130,
+            phraseNative: '“Pad Thai neung jaan, mai phet.”',
+            phraseMeaning: '“One plate of Pad Thai, not spicy.” (Thai)'
+          },
+          {
+            id: 'massage',
+            name: '1-Hour Traditional Thai Foot Massage',
+            group: 'service',
+            unitLabel: 'Hours',
+            min: 250,
+            median: 300,
+            maxFair: 350,
+            highMax: 450,
+            phraseNative: '“Nuat thao neung chua-mong thao-rai?”',
+            phraseMeaning: '“How much for one hour foot massage?” (Thai)'
+          }
+        ],
+        neighborhoods: [
+          {
+            id: 'khaosan',
+            name: 'Khao San Road',
+            lat: 13.7589,
+            lng: 100.4974,
+            status: 'overpriced',
+            primaryGroup: 'transit',
+            tag: 'Overcharge Hotspot',
+            summary: 'Tuk-tuks routinely quote ฿250–฿300 for 2 km rides. Walk one block to Ratchadamnoen Ave for metered cabs.',
+            multiplier: 1.2
+          },
+          {
+            id: 'sukhumvit',
+            name: 'Sukhumvit Soi 11 / Asok',
+            lat: 13.7407,
+            lng: 100.5603,
+            status: 'high',
+            primaryGroup: 'service',
+            tag: 'Tourist Markup Zone',
+            summary: 'Street carts in side sois are fair (฿60), while main-road massages carry a slight tourist markup.',
+            multiplier: 1.05
+          },
+          {
+            id: 'victory',
+            name: 'Victory Monument',
+            lat: 13.7649,
+            lng: 100.5383,
+            status: 'fair',
+            primaryGroup: 'food',
+            tag: 'Fair Local Hub',
+            summary: 'Famous local boat noodle alley (฿18–฿50 per bowl) and honest metered taxis.',
+            multiplier: 0.95
+          }
+        ],
+        reports: [
+          { neighborhood: 'Khao San Road', category: 'Tuk-Tuk / Taxi (Short Hop 2–3 km)', amount: 250, userType: 'Tourist', note: 'Flat quote to Siam. Used GrabBike instead for ฿65.', time: '25 mins ago', status: 'overpriced' },
+          { neighborhood: 'Victory Monument', category: 'Pad Thai / Boat Noodles (Street Cart)', amount: 60, userType: 'Local', note: 'Authentic local lunch spot right off the BTS skywalk.', time: '2 hours ago', status: 'fair' }
+        ]
+      }
+    };
+
+    // Global Application State
+    let currentCityKey = 'chennai';
+    let currentMapFilter = 'all';
+    let mapInstance = null;
+    let markerLayerGroup = null;
+    let currentPhraseToCopy = '';
+
+    // Initialize App on DOMContentLoaded
+    document.addEventListener('DOMContentLoaded', () => {
+      initLeafletMap();
+      loadCity(currentCityKey);
+
+      // Event Listeners
+      document.getElementById('citySelector').addEventListener('change', (e) => {
+        loadCity(e.target.value);
+      });
+
+      document.getElementById('checkCategory').addEventListener('change', updateMultiplierLabel);
+
+      document.getElementById('fairnessForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        evaluateFairness();
+      });
+
+      document.getElementById('submitPriceForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        handleNewPriceSubmission();
+      });
+    });
+
+    /**
+     * Initialize Leaflet Map with OpenStreetMap Tiles
+     */
+    function initLeafletMap() {
+      const city = CITY_DATA[currentCityKey];
+      mapInstance = L.map('map', {
+        zoomControl: true,
+        scrollWheelZoom: true
+      }).setView(city.center, city.zoom);
+
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
+        subdomains: 'abcd',
+        maxZoom: 19
+      }).addTo(mapInstance);
+
+      markerLayerGroup = L.layerGroup().addTo(mapInstance);
+    }
+
+    /**
+     * Load City Dataset into Checker, Map, and Reports Feed
+     */
+    function loadCity(cityKey) {
+      currentCityKey = cityKey;
+      const city = CITY_DATA[cityKey];
+
+      // Update Header & Ticker UI
+      document.getElementById('cityAlertBanner').textContent = city.alert;
+      document.getElementById('statVerifiedCount').textContent = city.verifiedCount;
+      document.getElementById('checkerCityTag').textContent = `${city.name} (${city.currencyCode} ${city.currency})`;
+      document.getElementById('currencySymbolLabel').textContent = city.currency;
+      document.getElementById('currencyInputPrefix').textContent = city.currency;
+      document.getElementById('subCurrencyLabel').textContent = city.currency;
+      document.getElementById('feedCityName').textContent = city.name;
+
+      // Populate Neighborhood Dropdowns (Checker & Modal)
+      const checkNeighborhoodEl = document.getElementById('checkNeighborhood');
+      const subNeighborhoodEl = document.getElementById('subNeighborhood');
+      checkNeighborhoodEl.innerHTML = '';
+      subNeighborhoodEl.innerHTML = '';
+
+      city.neighborhoods.forEach((n) => {
+        checkNeighborhoodEl.add(new Option(n.name, n.id));
+        subNeighborhoodEl.add(new Option(n.name, n.id));
+      });
+
+      // Populate Category Dropdowns (Checker & Modal)
+      const checkCategoryEl = document.getElementById('checkCategory');
+      const subCategoryEl = document.getElementById('subCategory');
+      checkCategoryEl.innerHTML = '';
+      subCategoryEl.innerHTML = '';
+
+      city.categories.forEach((c) => {
+        checkCategoryEl.add(new Option(c.name, c.id));
+        subCategoryEl.add(new Option(c.name, c.id));
+      });
+
+      updateMultiplierLabel();
+
+      // Reset Verdict Box
+      document.getElementById('verdictContainer').classList.add('hidden');
+      document.getElementById('checkQuote').value = '';
+
+      // Center Map & Render Markers + Snapshots + Feed
+      mapInstance.flyTo(city.center, city.zoom, { duration: 0.8 });
+      renderMapMarkers();
+      renderNeighborhoodSnapshots();
+      renderReportsFeed();
+    }
+
+    function updateMultiplierLabel() {
+      const city = CITY_DATA[currentCityKey];
+      const catId = document.getElementById('checkCategory').value;
+      const cat = city.categories.find((c) => c.id === catId) || city.categories[0];
+      document.getElementById('multiplierLabel').textContent = cat.unitLabel || 'Units';
+    }
+
+    /**
+     * Render Color-Coded Markers on Leaflet Map
+     */
+    function renderMapMarkers() {
+      markerLayerGroup.clearLayers();
+      const city = CITY_DATA[currentCityKey];
+
+      const filteredNeighborhoods = city.neighborhoods.filter((n) => {
+        if (currentMapFilter === 'all') return true;
+        return n.primaryGroup === currentMapFilter;
+      });
+
+      filteredNeighborhoods.forEach((hood) => {
+        const colorMap = {
+          fair: { bg: '#10b981', badgeBg: 'bg-emerald-100 text-emerald-800', icon: '✓' },
+          high: { bg: '#f59e0b', badgeBg: 'bg-amber-100 text-amber-800', icon: '!' },
+          overpriced: { bg: '#f43f5e', badgeBg: 'bg-rose-100 text-rose-800', icon: '₹!' }
+        };
+        const style = colorMap[hood.status] || colorMap.fair;
+
+        const customIcon = L.divIcon({
+          className: '',
+          html: `<div class="custom-pin" style="background-color: ${style.bg}; width: 34px; height: 34px; font-size: 13px;">${city.currency}</div>`,
+          iconSize: [34, 34],
+          iconAnchor: [17, 17],
+          popupAnchor: [0, -18]
+        });
+
+        // Build sample price rows for popup
+        const sampleRowsHtml = city.categories.slice(0, 3).map((cat) => {
+          const adjMin = Math.round(cat.min * hood.multiplier);
+          const adjMax = Math.round(cat.maxFair * hood.multiplier);
+          return `
+            <div class="flex items-center justify-between text-xs py-1 border-b border-slate-100 last:border-none">
+              <span class="text-slate-600 truncate pr-2">${cat.name.split('(')[0].trim()}</span>
+              <span class="font-bold text-slate-900 shrink-0">${city.currency}${adjMin}–${city.currency}${adjMax}</span>
+            </div>
+          `;
+        }).join('');
+
+        const popupHtml = `
+          <div class="font-sans">
+            <div class="p-3 bg-slate-900 text-white">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded ${style.badgeBg}">${hood.tag}</span>
+              </div>
+              <h4 class="font-bold text-sm mt-1.5">${hood.name}</h4>
+            </div>
+            <div class="p-3 bg-white">
+              <p class="text-[11px] text-slate-600 leading-snug mb-2.5">${hood.summary}</p>
+              <div class="bg-slate-50 rounded-lg p-2 mb-2.5 border border-slate-200/70">
+                <div class="text-[10px] font-bold uppercase text-slate-400 mb-1">Typical Local Rates</div>
+                ${sampleRowsHtml}
+              </div>
+              <button onclick="selectNeighborhoodFromMap('${hood.id}')" class="w-full py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition cursor-pointer">
+                Check a Quote Here →
+              </button>
+            </div>
+          </div>
+        `;
+
+        const marker = L.marker([hood.lat, hood.lng], { icon: customIcon }).bindPopup(popupHtml);
+        markerLayerGroup.addLayer(marker);
+      });
+    }
+
+    /**
+     * Filter Map Markers by Category Pill
+     */
+    function setMapFilter(filterKey) {
+      currentMapFilter = filterKey;
+      document.querySelectorAll('.filter-pill').forEach((btn) => {
+        if (btn.dataset.filter === filterKey) {
+          btn.className = 'filter-pill px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-900 text-white transition cursor-pointer';
+        } else {
+          btn.className = 'filter-pill px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition cursor-pointer';
+        }
+      });
+      renderMapMarkers();
+    }
+
+    /**
+     * Auto-fill Checker when user clicks "Check a Quote Here" inside a Map Popup
+     */
+    function selectNeighborhoodFromMap(hoodId) {
+      const checkNeighborhoodEl = document.getElementById('checkNeighborhood');
+      checkNeighborhoodEl.value = hoodId;
+      mapInstance.closePopup();
+
+      // Highlight checker input briefly
+      const quoteInput = document.getElementById('checkQuote');
+      quoteInput.focus();
+      showToast('Neighborhood selected in Price Checker!');
+    }
+
+    /**
+     * Render Compact Neighborhood Snapshot Cards beneath Map
+     */
+    function renderNeighborhoodSnapshots() {
+      const city = CITY_DATA[currentCityKey];
+      const grid = document.getElementById('neighborhoodCardsGrid');
+      grid.innerHTML = '';
+
+      city.neighborhoods.forEach((hood) => {
+        const dotColor = hood.status === 'fair' ? 'bg-emerald-500' : hood.status === 'high' ? 'bg-amber-500' : 'bg-rose-500';
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'text-left p-3 rounded-xl border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/30 transition flex flex-col justify-between cursor-pointer';
+        card.onclick = () => {
+          mapInstance.flyTo([hood.lat, hood.lng], 14, { duration: 0.7 });
+          document.getElementById('checkNeighborhood').value = hood.id;
+        };
+
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-1.5">
+            <span class="text-xs font-bold text-slate-900 truncate">${hood.name}</span>
+            <span class="w-2.5 h-2.5 rounded-full shrink-0 ${dotColor}"></span>
+          </div>
+          <span class="text-[11px] text-slate-500 mt-1">${hood.tag}</span>
+        `;
+        grid.appendChild(card);
+      });
+    }
+
+    /**
+     * Fill Sample Test Quotes so users can test Fair, High, and Overpriced verdicts in 1 click
+     */
+    function fillSampleQuote(tier) {
+      const city = CITY_DATA[currentCityKey];
+      const catId = document.getElementById('checkCategory').value;
+      const hoodId = document.getElementById('checkNeighborhood').value;
+      const multiplier = Math.max(1, parseInt(document.getElementById('checkMultiplier').value, 10) || 1);
+
+      const cat = city.categories.find((c) => c.id === catId) || city.categories[0];
+      const hood = city.neighborhoods.find((n) => n.id === hoodId) || city.neighborhoods[0];
+
+      let sampleUnitPrice = cat.median;
+      if (tier === 'fair') {
+        sampleUnitPrice = Math.round(cat.median * hood.multiplier);
+      } else if (tier === 'high') {
+        sampleUnitPrice = Math.round(((cat.maxFair + cat.highMax) / 2) * hood.multiplier);
+      } else {
+        sampleUnitPrice = Math.round(cat.highMax * 1.45 * hood.multiplier);
+      }
+
+      document.getElementById('checkQuote').value = sampleUnitPrice * multiplier;
+      evaluateFairness();
+    }
+
+    /**
+     * Core Algorithm: Evaluate Quoted Price against Local IQR & Neighborhood Multiplier
+     */
+    function evaluateFairness() {
+      const city = CITY_DATA[currentCityKey];
+      const hoodId = document.getElementById('checkNeighborhood').value;
+      const catId = document.getElementById('checkCategory').value;
+      const multiplier = Math.max(1, parseFloat(document.getElementById('checkMultiplier').value) || 1);
+      const rawQuote = parseFloat(document.getElementById('checkQuote').value);
+
+      if (isNaN(rawQuote) || rawQuote <= 0) {
+        showToast('Please enter a valid quoted price.');
+        return;
+      }
+
+      const hood = city.neighborhoods.find((n) => n.id === hoodId) || city.neighborhoods[0];
+      const cat = city.categories.find((c) => c.id === catId) || city.categories[0];
+
+      // Adjust thresholds for neighborhood & quantity multiplier
+      const minFair = Math.round(cat.min * hood.multiplier * multiplier);
+      const medianFair = Math.round(cat.median * hood.multiplier * multiplier);
+      const maxFair = Math.round(cat.maxFair * hood.multiplier * multiplier);
+      const highThreshold = Math.round(cat.highMax * hood.multiplier * multiplier);
+
+      const verdictContainer = document.getElementById('verdictContainer');
+      const verdictCard = document.getElementById('verdictCard');
+      const verdictBadge = document.getElementById('verdictBadge');
+      const verdictHeadline = document.getElementById('verdictHeadline');
+      const verdictUserQuote = document.getElementById('verdictUserQuote');
+      const verdictFairRange = document.getElementById('verdictFairRange');
+      const verdictAdviceText = document.getElementById('verdictAdviceText');
+      const quoteMarker = document.getElementById('quoteMarker');
+
+      verdictContainer.classList.remove('hidden');
+      verdictUserQuote.textContent = `${city.currency}${rawQuote}`;
+      verdictFairRange.textContent = minFair === maxFair
+        ? `${city.currency}${maxFair} (Fixed Rate)`
+        : `${city.currency}${minFair} – ${city.currency}${maxFair}`;
+
+      // Bar labels
+      const ceilingScale = Math.round(highThreshold * 1.35);
+      document.getElementById('barMinLabel').textContent = `${city.currency}${Math.round(minFair * 0.85)}`;
+      document.getElementById('barMedLabel').textContent = `Median: ${city.currency}${medianFair}`;
+      document.getElementById('barMaxLabel').textContent = `${city.currency}${ceilingScale}+`;
+
+      // Calculate marker position percentage (0% to 96%)
+      let pct = 50;
+      if (rawQuote <= maxFair) {
+        // Maps to 5% - 45% (Green zone)
+        const ratio = Math.max(0, (rawQuote - minFair * 0.8) / Math.max(1, maxFair - minFair * 0.8));
+        pct = 5 + Math.min(1, ratio) * 40;
+      } else if (rawQuote <= highThreshold) {
+        // Maps to 46% - 70% (Amber zone)
+        const ratio = (rawQuote - maxFair) / Math.max(1, highThreshold - maxFair);
+        pct = 46 + Math.min(1, ratio) * 24;
+      } else {
+        // Maps to 71% - 96% (Red zone)
+        const ratio = (rawQuote - highThreshold) / Math.max(1, ceilingScale - highThreshold);
+        pct = 71 + Math.min(1, ratio) * 25;
+      }
+      quoteMarker.style.left = `${pct}%`;
+
+      // Determine Verdict Tier
+      if (rawQuote <= maxFair) {
+        verdictCard.className = 'rounded-2xl p-4 sm:p-5 border-2 bg-emerald-50/70 border-emerald-400 transition-all';
+        verdictBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-extrabold uppercase tracking-wide bg-emerald-600 text-white';
+        verdictBadge.textContent = '✓ Fair Local Price';
+        verdictHeadline.textContent = 'Good to go! This matches what locals pay.';
+        verdictAdviceText.textContent = `Your quote of ${city.currency}${rawQuote} in ${hood.name} is right inside the verified local range (${city.currency}${minFair}–${city.currency}${maxFair}).`;
+      } else if (rawQuote <= highThreshold) {
+        const diff = Math.round(rawQuote - medianFair);
+        verdictCard.className = 'rounded-2xl p-4 sm:p-5 border-2 bg-amber-50/80 border-amber-400 transition-all';
+        verdictBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-extrabold uppercase tracking-wide bg-amber-500 text-slate-950';
+        verdictBadge.textContent = '! Slightly High (Tourist Markup)';
+        verdictHeadline.textContent = `About ${city.currency}${diff} above the local median.`;
+        verdictAdviceText.textContent = `Vendors around ${hood.name} often add a small markup. Counter-offer ${city.currency}${maxFair} politely before agreeing.`;
+      } else {
+        const pctOver = Math.round(((rawQuote - medianFair) / medianFair) * 100);
+        verdictCard.className = 'rounded-2xl p-4 sm:p-5 border-2 bg-rose-50/80 border-rose-400 transition-all';
+        verdictBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-extrabold uppercase tracking-wide bg-rose-600 text-white';
+        verdictBadge.textContent = '✕ Overpriced — Walk Away';
+        verdictHeadline.textContent = `${pctOver}% higher than the normal local rate!`;
+        verdictAdviceText.textContent = `Do not accept ${city.currency}${rawQuote}. Walk 50 meters away from the tourist hub and ask another provider for ${city.currency}${medianFair}–${city.currency}${maxFair}.`;
+      }
+
+      // Populate Local Haggling Phrase
+      currentPhraseToCopy = cat.phraseNative;
+      document.getElementById('localPhraseNative').textContent = cat.phraseNative;
+      document.getElementById('localPhraseMeaning').textContent = cat.phraseMeaning;
+    }
+
+    /**
+     * Copy Local Phrase to Clipboard using iframe-safe fallback
+     */
+    function copyPhrase() {
+      if (!currentPhraseToCopy) return;
+      const tempInput = document.createElement('textarea');
+      tempInput.value = currentPhraseToCopy;
+      document.body.appendChild(tempInput);
+      tempInput.select();
+      document.execCommand('copy');
+      document.body.removeChild(tempInput);
+      showToast('Local phrase copied to clipboard!');
+    }
+
+    /**
+     * Render Crowdsourced Reports Feed
+     */
+    function renderReportsFeed() {
+      const city = CITY_DATA[currentCityKey];
+      const container = document.getElementById('reportsListContainer');
+      container.innerHTML = '';
+
+      document.getElementById('reportCountBadge').textContent = city.reports.length;
+      document.getElementById('mobReportCountBadge').textContent = city.reports.length;
+
+      city.reports.forEach((rep) => {
+        const badgeStyles = {
+          fair: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+          high: 'bg-amber-100 text-amber-800 border-amber-200',
+          overpriced: 'bg-rose-100 text-rose-800 border-rose-200'
+        };
+        const statusLabels = {
+          fair: 'Fair Rate',
+          high: 'Tourist Markup',
+          overpriced: 'Overpriced'
+        };
+
+        const card = document.createElement('div');
+        card.className = 'bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col justify-between gap-3';
+        card.innerHTML = `
+          <div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${badgeStyles[rep.status] || badgeStyles.fair}">
+                ${statusLabels[rep.status] || 'Verified'}
+              </span>
+              <span class="text-xs text-slate-400">${rep.time}</span>
+            </div>
+            <h3 class="font-bold text-slate-900 text-sm mt-2.5">${rep.category}</h3>
+            <p class="text-xs font-medium text-emerald-700 mt-0.5">📍 ${rep.neighborhood}</p>
+            ${rep.note ? `<p class="text-xs text-slate-600 mt-2 bg-slate-50 p-2.5 rounded-xl border border-slate-100">“${rep.note}”</p>` : ''}
+          </div>
+          <div class="pt-2 border-t border-slate-100 flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-500">Logged by <strong class="text-slate-800">${rep.userType}</strong></span>
+            <span class="text-base font-extrabold text-slate-900">${city.currency}${rep.amount}</span>
+          </div>
+        `;
+        container.appendChild(card);
+      });
+    }
+
+    /**
+     * Handle Crowdsourced Price Submission
+     */
+    function handleNewPriceSubmission() {
+      const city = CITY_DATA[currentCityKey];
+      const hoodId = document.getElementById('subNeighborhood').value;
+      const catId = document.getElementById('subCategory').value;
+      const amount = parseFloat(document.getElementById('subAmount').value);
+      const userType = document.getElementById('subUserType').value;
+      const note = document.getElementById('subNote').value.trim();
+
+      if (isNaN(amount) || amount <= 0) return;
+
+      const hood = city.neighborhoods.find((n) => n.id === hoodId);
+      const cat = city.categories.find((c) => c.id === catId);
+
+      // Classify submitted amount
+      const adjMaxFair = cat.maxFair * hood.multiplier;
+      const adjHighMax = cat.highMax * hood.multiplier;
+      let status = 'fair';
+      if (amount > adjHighMax) status = 'overpriced';
+      else if (amount > adjMaxFair) status = 'high';
+
+      // Gently nudge local median if submitted by a Local Resident
+      if (userType === 'Local' && status === 'fair') {
+        cat.median = Math.round((cat.median * 4 + amount) / 5);
+      }
+
+      // Add to reports list
+      city.reports.unshift({
+        neighborhood: hood.name,
+        category: cat.name,
+        amount: amount,
+        userType: userType,
+        note: note || `Submitted via FairRate live map.`,
+        time: 'Just now',
+        status: status
+      });
+
+      city.verifiedCount += 1;
+      document.getElementById('statVerifiedCount').textContent = city.verifiedCount;
+
+      // Refresh UI
+      renderMapMarkers();
+      renderReportsFeed();
+      closeSubmitModal();
+      document.getElementById('submitPriceForm').reset();
+
+      showToast(`Thank you! Added ${city.currency}${amount} report for ${hood.name}.`);
+    }
+
+    /**
+     * Navigation Tab Switcher (Map & Checker vs. Community Feed)
+     */
+    function switchTab(tabName) {
+      const mapCheckerView = document.getElementById('viewMapChecker');
+      const feedView = document.getElementById('viewReportsFeed');
+
+      const tabMapBtn = document.getElementById('tabMapBtn');
+      const tabFeedBtn = document.getElementById('tabFeedBtn');
+      const mobTabMapBtn = document.getElementById('mobTabMapBtn');
+      const mobTabFeedBtn = document.getElementById('mobTabFeedBtn');
+
+      if (tabName === 'map') {
+        mapCheckerView.classList.remove('hidden');
+        feedView.classList.add('hidden');
+
+        tabMapBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm transition';
+        tabFeedBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition';
+        mobTabMapBtn.className = 'flex-1 py-2 rounded-lg text-xs font-bold bg-white text-slate-900 shadow-sm';
+        mobTabFeedBtn.className = 'flex-1 py-2 rounded-lg text-xs font-bold text-slate-600';
+
+        // Re-invalidate Leaflet map size after unhiding container
+        setTimeout(() => {
+          if (mapInstance) mapInstance.invalidateSize();
+        }, 100);
+      } else {
+        mapCheckerView.classList.add('hidden');
+        feedView.classList.remove('hidden');
+
+        tabFeedBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm transition';
+        tabMapBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition';
+        mobTabFeedBtn.className = 'flex-1 py-2 rounded-lg text-xs font-bold bg-white text-slate-900 shadow-sm';
+        mobTabMapBtn.className = 'flex-1 py-2 rounded-lg text-xs font-bold text-slate-600';
+      }
+    }
+
+    /**
+     * Modal & Toast Controls
+     */
+    function openSubmitModal() {
+      const modal = document.getElementById('submitModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeSubmitModal() {
+      const modal = document.getElementById('submitModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    let toastTimeout = null;
+    function showToast(msg) {
+      const toast = document.getElementById('toastNotification');
+      document.getElementById('toastMessage').textContent = msg;
+      toast.classList.remove('translate-y-20', 'opacity-0');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        toast.classList.add('translate-y-20', 'opacity-0');
+      }, 3200);
+    }
+  </script>
+</body>
+</html>
